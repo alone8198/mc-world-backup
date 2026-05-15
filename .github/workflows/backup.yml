@@ -1,0 +1,60 @@
+name: Minecraft 存档自动备份
+
+on:
+  schedule:
+    # 每天凌晨 3 点（北京时间）执行备份
+    - cron: '0 19 * * *'
+  workflow_dispatch:  # 支持手动触发
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 检出代码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 🐍 设置 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 📦 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          pip install paramiko
+
+      - name: 🔐 准备 SSH 私钥（如果使用密钥认证）
+        if: ${{ secrets.SFTP_KEY != '' }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.SFTP_KEY }}" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          ssh-keyscan -H ${{ secrets.SFTP_HOST }} >> ~/.ssh/known_hosts
+
+      - name: 💾 执行备份
+        env:
+          SFTP_HOST: ${{ secrets.SFTP_HOST }}
+          SFTP_PORT: ${{ secrets.SFTP_PORT || 22 }}
+          SFTP_USER: ${{ secrets.SFTP_USER }}
+          SFTP_PASS: ${{ secrets.SFTP_PASS }}
+          SFTP_KEY: ${{ secrets.SFTP_KEY }}
+          WORLD_PATH: ${{ secrets.WORLD_PATH }}
+          BACKUP_DIR: backups
+        run: python backup.py
+
+      - name: 📊 生成备份报告
+        if: always()
+        run: |
+          echo "## 📦 备份报告" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "- 🕐 备份时间: $(date '+%Y-%m-%d %H:%M:%S')" >> $GITHUB_STEP_SUMMARY
+          echo "- 🌍 服务器: ${{ secrets.SFTP_HOST }}" >> $GITHUB_STEP_SUMMARY
+          echo "- 📂 世界路径: ${{ secrets.WORLD_PATH }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### 📁 备份文件列表" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          ls -lh backups/ | tail -n 10 >> $GITHUB_STEP_SUMMARY || echo "暂无备份" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
